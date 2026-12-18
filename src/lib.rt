@@ -1,0 +1,7 @@
+//! Offline fixed-point FX cross-rate, spread markup (bps), and margin library for Rattle.
+#![dialect(Rust)]
+
+mod fx;
+mod rates;
+
+pub use rates::{CrossQuote, Error, MarginSpec, MarkupReport, SCALE, cross_convert, decompose_markup, pip_and_margin};

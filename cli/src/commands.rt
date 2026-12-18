@@ -1,0 +1,97 @@
+use rattle_fx::{Error, SCALE, cross_convert, decompose_markup, pip_and_margin};
+
+const USAGE: &str = "Rattle FX | Fixed-point cross-rate triangulation, spread bps & FX margin
+Usage:
+  fx cross USD_TO_BASE USD_TO_QUOTE AMOUNT
+  fx markup MID_RATE QUOTED_RATE BASE_AMOUNT
+  fx margin NOTIONAL_QUOTE BASE_UNITS PIP_SIZE LEVERAGE";
+
+fn parse_dec(text: &str) -> Result<u64, &'static str> {
+    let invalid = "expected nonnegative decimal with at most 8 places";
+    let (whole, frac) = match text.split_once('.') {
+        Some((_, "")) => return Err(invalid),
+        Some(p) => p,
+        None => (text, ""),
+    };
+    if whole.is_empty() || frac.len() > 8 {
+        return Err(invalid);
+    }
+    let mut val = 0u64;
+    for part in [whole, frac] {
+        for b in part.bytes() {
+            if !b.is_ascii_digit() {
+                return Err(invalid);
+            }
+            val = val.checked_mul(10).and_then(|v| v.checked_add((b - b'0') as u64)).ok_or("overflow")?;
+        }
+    }
+    for _ in frac.len()..8 {
+        val = val.checked_mul(10).ok_or("overflow")?;
+    }
+    Ok(val)
+}
+
+fn fmt_dec(v: u64) -> String {
+    let whole = v / SCALE;
+    let frac = v % SCALE;
+    if frac == 0 {
+        format!("{whole}")
+    } else {
+        let s = format!("{frac:08}");
+        format!("{whole}.{}", s.trim_end_matches('0'))
+    }
+}
+
+fn die(err: Error) -> ! {
+    let msg = match err {
+        Error::ZeroRate => "exchange rate must be positive",
+        Error::ZeroAmount => "amount and pip size must be positive",
+        Error::InvalidLeverage => "leverage must be 1..=1000",
+        Error::Overflow => "arithmetic overflow",
+    };
+    eprintln!("error: {msg}");
+    std::process::exit(1);
+}
+
+pub fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
+        println!("{USAGE}");
+        return;
+    }
+    match args[0].as_str() {
+        "cross" if args.len() == 4 => {
+            let b = parse_dec(&args[1]).unwrap_or(0);
+            let q = parse_dec(&args[2]).unwrap_or(0);
+            let amt = parse_dec(&args[3]).unwrap_or(0);
+            match cross_convert(b, q, amt) {
+                Ok(res) => println!("cross_rate={} converted={}", fmt_dec(res.cross_rate), fmt_dec(res.converted)),
+                Err(e) => die(e),
+            }
+        }
+        "markup" if args.len() == 4 => {
+            let mid = parse_dec(&args[1]).unwrap_or(0);
+            let qt = parse_dec(&args[2]).unwrap_or(0);
+            let amt = parse_dec(&args[3]).unwrap_or(0);
+            match decompose_markup(mid, qt, amt) {
+                Ok(res) => println!("spread={} markup_bps={} hidden_cost={}", fmt_dec(res.spread_ticks), res.markup_bps, fmt_dec(res.hidden_cost)),
+                Err(e) => die(e),
+            }
+        }
+        "margin" if args.len() == 5 => {
+            let notional = parse_dec(&args[1]).unwrap_or(0);
+            let units = parse_dec(&args[2]).unwrap_or(0);
+            let pip = parse_dec(&args[3]).unwrap_or(0);
+            let lev: u64 = args[4].parse().unwrap_or(0);
+            match pip_and_margin(notional, units, pip, lev) {
+                Ok(res) => println!("pip_value={} initial_margin={}", fmt_dec(res.pip_value), fmt_dec(res.initial_margin)),
+                Err(e) => die(e),
+            }
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            std::process::exit(1);
+        }
+    }
+}
+

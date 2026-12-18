@@ -1,0 +1,17 @@
+//! Native Rattle FX spread distance and leveraged margin contracts.
+#![dialect(Rattle)]
+
+#[total]
+pub fn abs_spread(mid: u64, quoted: u64) -> u64
+    ensures { (mid ≤ quoted + result) × (quoted ≤ mid + result) }
+{
+    if mid ≤ quoted { quoted - mid } else { mid - quoted }
+}
+
+#[total]
+pub fn margin_required(notional: u64, leverage: u64) -> u64
+    requires { 0 < leverage }
+    ensures { result ≤ notional }
+{
+    ((notional as u128 + leverage as u128 - 1) / leverage as u128) as u64
+}

@@ -1,0 +1,107 @@
+//! Fixed-point FX triangulation, bank/card spread decomposition, and pip/margin sizing.
+
+pub const SCALE: u64 = 100_000_000;
+const BPS: u64 = 10_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    ZeroRate,
+    ZeroAmount,
+    InvalidLeverage,
+    Overflow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CrossQuote {
+    pub cross_rate: u64,
+    pub converted: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarkupReport {
+    pub spread_ticks: u64,
+    pub markup_bps: u64,
+    pub hidden_cost: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarginSpec {
+    pub pip_value: u64,
+    pub initial_margin: u64,
+}
+
+fn round_div(n: u128, d: u128) -> Result<u64, Error> {
+    if d == 0 {
+        return Err(Error::ZeroRate);
+    }
+    let q = n / d + if (n % d) * 2 >= d { 1 } else { 0 };
+    if q > u64::MAX as u128 {
+        return Err(Error::Overflow);
+    }
+    Ok(q as u64)
+}
+
+/// Given `usd_to_base` (units of BASE per 1 USD) and `usd_to_quote` (units of QUOTE per 1 USD),
+/// compute `1 BASE in QUOTE` and convert `amount` of BASE into QUOTE.
+pub fn cross_convert(usd_to_base: u64, usd_to_quote: u64, amount: u64) -> Result<CrossQuote, Error> {
+    if usd_to_base == 0 || usd_to_quote == 0 {
+        return Err(Error::ZeroRate);
+    }
+    let cross_rate = round_div(usd_to_quote as u128 * SCALE as u128, usd_to_base as u128)?;
+    let converted = round_div(amount as u128 * usd_to_quote as u128, usd_to_base as u128)?;
+    Ok(CrossQuote { cross_rate, converted })
+}
+
+/// Decompose the hidden FX spread between `mid_rate` and `quoted_rate` (QUOTE per 1 BASE)
+/// across `base_amount` (scaled by `SCALE`).
+pub fn decompose_markup(mid_rate: u64, quoted_rate: u64, base_amount: u64) -> Result<MarkupReport, Error> {
+    if mid_rate == 0 || quoted_rate == 0 {
+        return Err(Error::ZeroRate);
+    }
+    if base_amount == 0 {
+        return Err(Error::ZeroAmount);
+    }
+    let spread_ticks = crate::fx::abs_spread(mid_rate, quoted_rate);
+    let markup_bps = round_div(spread_ticks as u128 * BPS as u128, mid_rate as u128)?;
+    let hidden_cost = round_div(base_amount as u128 * spread_ticks as u128, SCALE as u128)?;
+    Ok(MarkupReport { spread_ticks, markup_bps, hidden_cost })
+}
+
+/// Compute quote-currency pip value for `notional_units` and ceiling initial margin at `leverage`.
+pub fn pip_and_margin(notional_quote: u64, base_units: u64, pip_size: u64, leverage: u64) -> Result<MarginSpec, Error> {
+    if notional_quote == 0 || base_units == 0 || pip_size == 0 {
+        return Err(Error::ZeroAmount);
+    }
+    if leverage == 0 || leverage > 1_000 {
+        return Err(Error::InvalidLeverage);
+    }
+    let pip_value = round_div(base_units as u128 * pip_size as u128, SCALE as u128)?;
+    let initial_margin = crate::fx::margin_required(notional_quote, leverage);
+    Ok(MarginSpec { pip_value, initial_margin })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn triangulates_and_decomposes_spread() {
+        // 1 USD = 0.92 EUR, 1 USD = 33.12 TWD -> 1 EUR = 36.00 TWD, 100 EUR = 3600 TWD
+        let q = cross_convert(92_000_000, 3312_000_000, 100 * SCALE).unwrap();
+        assert_eq!(q.cross_rate, 36 * SCALE);
+        assert_eq!(q.converted, 3600 * SCALE);
+
+        // Mid 33.00 vs card 33.66 -> 0.66 TWD spread = 200 bps (2.00%), on $1000 = 660 TWD cost
+        let m = decompose_markup(33 * SCALE, 3_366_000_000, 1_000 * SCALE).unwrap();
+        assert_eq!(m.markup_bps, 200);
+        assert_eq!(m.hidden_cost, 660 * SCALE);
+    }
+
+    #[test]
+    fn computes_pip_and_margin() {
+        // 10,000 EURUSD notional ($10,800), 1 pip = 0.0001 (10_000 ticks), 100x leverage -> $1.00/pip, $108 margin
+        let spec = pip_and_margin(10_800 * SCALE, 10_000 * SCALE, 10_000, 100).unwrap();
+        assert_eq!(spec.pip_value, SCALE);
+        assert_eq!(spec.initial_margin, 108 * SCALE);
+    }
+}
