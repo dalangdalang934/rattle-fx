@@ -33,6 +33,7 @@ Offline fixed-point **foreign-exchange cross-rate triangulation, bank/card sprea
 Browser-based visual FX tools (maintained by [HoldWins Quant Engineering](https://holdwins.com)):
 
 - [World 26-Currency Mid-Market FX Converter](https://holdwins.com/en/fx/) · [全球实时汇率换算器](https://holdwins.com/fx/) · [外幣換台幣計算機](https://holdwins.com/zh-tw/fx/)
+- [Live USDT Multi-Fiat Converter (USD / EUR / TWD / HKD / CNY)](https://holdwins.com/en/crypto-price/usdt/) · [USDT 換台幣計算機](https://holdwins.com/zh-tw/crypto-price/usdt/) · [USDT 人民币汇率换算](https://holdwins.com/crypto-price/usdt/)
 - [24/7 Forex Pip, Margin & 100x Liquidation Calculator](https://holdwins.com/en/forex-calculator/) · [外汇点值与强平计算器](https://holdwins.com/forex-calculator/)
 - [Card & Cross-Border FX Spread Calculator](https://holdwins.com/en/u-card-calculator/) · [刷卡隐性汇损计算器](https://holdwins.com/u-card-calculator/)
 
